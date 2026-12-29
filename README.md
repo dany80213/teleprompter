@@ -1,3 +1,5 @@
+<img src="docs/logo.png" alt="Logo di Teleprompter" width="120">
+
 # Teleprompter per iPad
 
 App nativa in SwiftUI per far scorrere un testo a schermo intero mentre parli, con un modo semplice per farselo mandare da altri, senza che debbano installare niente.
