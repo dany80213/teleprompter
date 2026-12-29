@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Invia al teleprompter</title>
+<link rel="icon" href="data:,">
+<style nonce="__NONCE__">
+:root { color-scheme: light dark; --bg:#fff; --fg:#111; --soft:#f0f0f2; --muted:#5f5f66; --accent:#0066d6; --bad:#c0261c; --good:#187a35 }
+@media (prefers-color-scheme: dark) { :root { --bg:#111113; --fg:#f4f4f5; --soft:#232327; --muted:#a3a3ab; --accent:#2474dc; --link:#6aaeff; --bad:#ff7b70; --good:#5fd483 } }
+* { box-sizing: border-box }
+[hidden] { display:none !important }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.45 -apple-system, system-ui, sans-serif }
+form { max-width:640px; min-height:100dvh; margin:auto; display:flex; flex-direction:column; gap:12px;
+  padding:20px max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)) }
+h1 { font-size:26px; line-height:1.2; margin:0 0 4px }
+input, textarea, button, .file { font:inherit; color:inherit; border:0; border-radius:12px; padding:14px 16px; width:100% }
+input, textarea { background:var(--soft) }
+textarea { flex:1; min-height:200px; resize:none }
+::placeholder { color:var(--muted); opacity:1 }
+:focus-visible, .file:focus-within { outline:3px solid var(--accent); outline-offset:2px }
+.file { position:relative; text-align:center; color:var(--link, var(--accent)); font-weight:600; background:var(--soft) }
+.file input { position:absolute; inset:0; opacity:0; cursor:pointer }
+#attached { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; min-height:200px;
+  background:var(--soft); border-radius:12px; padding:16px; text-align:center; overflow-wrap:anywhere }
+#name { font-weight:600 }
+#remove { width:auto; background:none; color:var(--link, var(--accent)) }
+#send { background:var(--accent); color:#fff; font-weight:600; cursor:pointer }
+#send:disabled { opacity:.45; cursor:default }
+#status { margin:0; min-height:2.9em; text-align:center; color:var(--muted) }
+#status.bad { color:var(--bad) } #status.good { color:var(--good); font-weight:600 }
+</style></head><body>
+<form id="form">
+  <h1>Invia al teleprompter</h1>
+  <input id="title" placeholder="Titolo (facoltativo)" aria-label="Titolo, facoltativo" autocomplete="off">
+  <textarea id="text" placeholder="Scrivi o incolla qui il testo" aria-label="Testo"></textarea>
+  <div id="attached" hidden><span id="name"></span><button id="remove" type="button">Togli il file</button></div>
+  <label class="file"><span id="pick">Scegli un file Word, PDF o testo</span>
+    <input id="file" type="file" accept=".docx,.pdf,.rtf,.txt,.md"></label>
+  <button id="send" disabled>Invia</button>
+  <p id="status" role="status"></p>
+</form>
+<script nonce="__NONCE__">
+const $ = id => document.getElementById(id), room = location.pathname.slice(1), api = '/api/' + room;
+// La chiave resta in questo browser: la parte del link dopo # non viene inviata al servizio.
+const secret = location.hash.slice(1);
+const doc = Math.random().toString(36).slice(2) + Date.now().toString(36);
+let busy = false, sent = false, dead = false, file = null, turn = 0;
+const say = (message, kind = '') => { $('status').textContent = message; $('status').className = kind; };
+const ready = () => !dead && !busy && (file || $('text').value.trim());
+const refresh = () => {
+  $('send').disabled = !ready();
+  $('send').textContent = sent ? 'Invia di nuovo' : 'Invia';
+  $('text').hidden = !!file; $('attached').hidden = !file;
+  $('name').textContent = file ? file.name : '';
+};
+const expire = () => { dead = true; refresh(); say('Questo link non è più valido. Chiedine uno nuovo a chi usa il teleprompter.', 'bad'); };
+const call = async (path, options) => {
+  try { return await fetch(api + path, options); }
+  catch { throw new Error('Connessione assente. Controlla internet e riprova.'); }
+};
+async function encrypt(message) {
+  const raw = Uint8Array.from(atob(secret.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12)), utf8 = new TextEncoder();
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf8.encode(room) }, key, utf8.encode(JSON.stringify(message)));
+  return new Blob([iv, data]);
+}
+const base64 = blob => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result.split(',')[1] || '');
+  reader.onerror = () => reject(new Error('Non riesco a leggere il file.'));
+  reader.readAsDataURL(blob);
+});
+async function follow(id) {
+  const mine = ++turn;
+  for (let n = 0; n < 200 && mine === turn; n++) {
+    await new Promise(done => setTimeout(done, n < 30 ? 1500 : 5000));
+    if (mine !== turn) return;
+    let state;
+    try { const r = await call('/m/' + id + '?status'); if (!r.ok) return; state = (await r.json()).state; } catch { continue; }
+    if (mine !== turn) return;
+    if (state === 'ok') return say('Arrivato sull\'iPad.', 'good');
+    if (state === 'unreadable') return say('L\'iPad non riesce a leggere questo file. Prova a incollare il testo.', 'bad');
+  }
+}
+for (const id of ['title', 'text']) $(id).addEventListener('input', () => { turn++; if (!dead) say(''); refresh(); });
+$('remove').addEventListener('click', () => { turn++; file = null; say(''); refresh(); $('text').focus(); });
+$('file').addEventListener('change', async event => {
+  const picked = event.target.files[0];
+  event.target.value = '';
+  if (!picked || dead) return;
+  turn++; say('');
+  if (!/\.(docx|pdf|rtf|txt|md)$/i.test(picked.name)) return say('Vanno bene file Word (.docx), PDF, RTF e testo.', 'bad');
+  if (picked.size > 7e6) return say('Il file supera i 7 MB. Prova a incollare il testo.', 'bad');
+  if (/\.(txt|md)$/i.test(picked.name)) {
+    const bytes = await picked.arrayBuffer(), head = new Uint8Array(bytes.slice(0, 2));
+    let text;
+    if (head[0] === 255 && head[1] === 254) text = new TextDecoder('utf-16le').decode(bytes);
+    else try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = new TextDecoder('windows-1252').decode(bytes); }
+    file = null; $('text').value = text;
+  } else file = picked;
+  if (!$('title').value) $('title').value = picked.name.replace(/\.[^.]+$/, '');
+  refresh();
+});
+$('form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!ready()) return;
+  turn++; busy = true; refresh(); say('Invio…');
+  try {
+    const message = { doc, title: $('title').value, text: file ? '' : $('text').value };
+    if (file) message.file = { name: file.name, data: await base64(file) };
+    const response = await call('/m', { method: 'POST', body: await encrypt(message) });
+    if (response.status === 404) { busy = false; return expire(); }
+    if (response.status === 413) throw new Error('Il testo è troppo grande.');
+    if (response.status === 429) throw new Error('Ci sono già molti testi in attesa. Riprova quando l\'iPad li ha ricevuti.');
+    if (!response.ok) throw new Error('Invio non riuscito. Riprova.');
+    sent = true;
+    say('Inviato. Apparirà sull\'iPad appena l\'app è aperta.');
+    follow((await response.json()).id);
+  } catch (error) { say(error.message, 'bad'); }
+  busy = false; refresh();
+});
+if (!/^[\w-]{22}$/.test(secret)) { dead = true; say('Il link è incompleto. Copialo di nuovo per intero.', 'bad'); }
+else call('').then(r => { if (r.status === 404) expire(); }).catch(() => {});
+</script></body></html>

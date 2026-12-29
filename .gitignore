@@ -1,0 +1,10 @@
+Config.xcconfig
+Teleprompter.xcodeproj/
+Info.plist
+build/
+DerivedData/
+xcuserdata/
+.wrangler/
+node_modules/
+.dev.vars
+.DS_Store

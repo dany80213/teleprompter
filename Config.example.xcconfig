@@ -1,0 +1,12 @@
+// Copia questo file in Config.xcconfig e compila i valori. Config.xcconfig non va pubblicato.
+
+// Un identificativo solo tuo, per esempio com.tuonome.teleprompter
+PRODUCT_BUNDLE_IDENTIFIER = com.example.teleprompter
+// Il tuo Team ID Apple. Puoi lasciarlo vuoto se usi solo il simulatore.
+DEVELOPMENT_TEAM =
+
+// Servizio per ricevere testi via internet (cartella Servizio). Facoltativo:
+// se restano vuoti, l'app riceve solo con AirDrop o sulla stessa rete.
+// Solo il nome, senza https://
+RELAY_HOST =
+RELAY_APP_KEY =
